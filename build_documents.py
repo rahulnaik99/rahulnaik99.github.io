@@ -7,6 +7,7 @@ with a sticky table-of-contents listing all files.
 Usage:  python3 build_documents.py
 Requires: pip install markdown
 """
+import base64
 import html
 import pathlib
 import re
@@ -56,8 +57,9 @@ def build():
             f'<a class="toc-link" href="#{anchor}">'
             f'<span class="toc-name">{fname_escaped}</span></a>'
         )
+        raw_b64 = base64.b64encode(raw.encode("utf-8")).decode("ascii")
         sections.append(
-            f'<section class="doc-section" id="{anchor}" data-filename="{fname_escaped}">'
+            f'<section class="doc-section" id="{anchor}" data-filename="{fname_escaped}" data-raw="{raw_b64}">'
             f'<header class="doc-header">'
             f'<span class="doc-file">{fname_escaped}</span>'
             f'<span class="doc-title">{html.escape(title)}</span>'
@@ -830,6 +832,11 @@ body.admin-mode .doc-meta {{
       <label class="form-label" for="editContent">Content (Markdown)</label>
       <textarea class="form-input form-textarea" id="editContent" style="min-height:340px;"></textarea>
     </div>
+    <div class="modal-hint">
+      <strong>Save</strong> downloads the updated <code>.md</code> file — replace it in <code>document_md/</code> and run
+      <code>python build_documents.py &amp;&amp; git push</code> to publish.<br>
+      Or use <strong>📁 Pick Folder</strong> in the admin bar first to save directly without downloading.
+    </div>
     <div class="modal-actions">
       <button class="btn-secondary" onclick="closeEditModal()">Cancel</button>
       <button class="btn-primary" onclick="saveEditDoc()">Save</button>
@@ -1027,33 +1034,58 @@ body.admin-mode .doc-meta {{
 
   // ── Edit ──
   var editingOriginalFilename = null;
+  var editingSection = null;
 
-  async function editDoc(btn) {{
-    if (!dirHandle) {{
-      nudgePickFolder();
-      await pickFolder();
-      if (!dirHandle) return;
-    }}
-    var filename = btn.getAttribute('data-filename');
+  function decodeRaw(b64) {{
     try {{
-      var fileHandle = await dirHandle.getFileHandle(filename);
-      var file = await fileHandle.getFile();
-      var content = await file.text();
-      editingOriginalFilename = filename;
-      document.getElementById('editFilename').value = filename.replace(/\\.md$/, '');
-      document.getElementById('editContent').value = content;
-      document.getElementById('editDocModal').classList.add('open');
-      setTimeout(function() {{ document.getElementById('editContent').focus(); }}, 50);
-    }} catch(e) {{
-      alert('Could not read file: ' + e.message + '\\nMake sure you selected the correct document_md/ folder.');
-    }}
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }} catch(e) {{ return ''; }}
+  }}
+
+  function editDoc(btn) {{
+    var section = btn.closest('.doc-section');
+    var filename = btn.getAttribute('data-filename');
+    var rawB64 = section.getAttribute('data-raw') || '';
+    var content = rawB64 ? decodeRaw(rawB64) : '';
+    editingOriginalFilename = filename;
+    editingSection = section;
+    document.getElementById('editFilename').value = filename.replace(/\\.md$/, '');
+    document.getElementById('editContent').value = content;
+    document.getElementById('editDocModal').classList.add('open');
+    setTimeout(function() {{ document.getElementById('editContent').focus(); }}, 50);
   }}
 
   function closeEditModal(e) {{
     if (!e || e.target === document.getElementById('editDocModal')) {{
       document.getElementById('editDocModal').classList.remove('open');
       editingOriginalFilename = null;
+      editingSection = null;
     }}
+  }}
+
+  function liveUpdateSection(filename, content) {{
+    var lookupName = editingOriginalFilename || filename;
+    var section = editingSection || document.querySelector('.doc-section[data-filename="' + lookupName + '"]');
+    if (!section) return;
+    var newB64 = btoa(unescape(encodeURIComponent(content)));
+    section.setAttribute('data-raw', newB64);
+    section.setAttribute('data-filename', filename);
+    var fileTag = section.querySelector('.doc-file');
+    if (fileTag) fileTag.textContent = filename;
+    var bodyDiv = section.querySelector('.doc-body');
+    if (bodyDiv && window.marked) {{
+      bodyDiv.innerHTML = marked.parse(content);
+      bodyDiv.querySelectorAll('pre code').forEach(function(el) {{
+        try {{ hljs.highlightElement(el); }} catch(ignore) {{}}
+      }});
+    }}
+    section.querySelectorAll('[data-filename]').forEach(function(el) {{
+      el.setAttribute('data-filename', filename);
+      if (el.title) el.title = el.title.replace(lookupName, filename);
+    }});
   }}
 
   async function saveEditDoc() {{
@@ -1062,42 +1094,31 @@ body.admin-mode .doc-meta {{
     if (!nameRaw) {{ alert('Enter a filename.'); return; }}
     var filename = nameRaw.replace(/\\.md$/, '') + '.md';
 
-    if (!dirHandle) {{ alert('No folder selected.'); return; }}
-
-    try {{
-      if (editingOriginalFilename && filename !== editingOriginalFilename) {{
-        try {{ await dirHandle.removeEntry(editingOriginalFilename); }} catch(e) {{}}
-      }}
-      var fileHandle = await dirHandle.getFileHandle(filename, {{ create: true }});
-      var writable = await fileHandle.createWritable();
-      await writable.write(content);
-      await writable.close();
-
-      // Live-update the section in the page
-      var lookupName = editingOriginalFilename || filename;
-      var section = document.querySelector('.doc-section[data-filename="' + lookupName + '"]');
-      if (section) {{
-        section.setAttribute('data-filename', filename);
-        var fileTag = section.querySelector('.doc-file');
-        if (fileTag) fileTag.textContent = filename;
-        var bodyDiv = section.querySelector('.doc-body');
-        if (bodyDiv && window.marked) {{
-          bodyDiv.innerHTML = marked.parse(content);
-          bodyDiv.querySelectorAll('pre code').forEach(function(el) {{
-            try {{ hljs.highlightElement(el); }} catch(ignore) {{}}
-          }});
+    if (dirHandle) {{
+      try {{
+        if (editingOriginalFilename && filename !== editingOriginalFilename) {{
+          try {{ await dirHandle.removeEntry(editingOriginalFilename); }} catch(e) {{}}
         }}
-        section.querySelectorAll('[data-filename]').forEach(function(el) {{
-          el.setAttribute('data-filename', filename);
-          if (el.title) el.title = el.title.replace(lookupName, filename);
-        }});
+        var fileHandle = await dirHandle.getFileHandle(filename, {{ create: true }});
+        var writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+        liveUpdateSection(filename, content);
+        closeEditModal();
+        setStatus('Saved: ' + filename, true);
+        document.getElementById('rebuildBanner').classList.add('show');
+      }} catch(e) {{
+        alert('Save failed: ' + e.message);
       }}
-
+    }} else {{
+      var blob = new Blob([content], {{ type: 'text/markdown' }});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+      liveUpdateSection(filename, content);
       closeEditModal();
-      setStatus('Saved: ' + filename, true);
       document.getElementById('rebuildBanner').classList.add('show');
-    }} catch(e) {{
-      alert('Save failed: ' + e.message);
     }}
   }}
 
