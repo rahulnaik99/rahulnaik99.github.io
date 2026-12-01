@@ -62,8 +62,12 @@ def build():
             f'<span class="doc-file">{fname_escaped}</span>'
             f'<span class="doc-title">{html.escape(title)}</span>'
             f'<span class="doc-meta">updated {updated}</span>'
-            f'<button class="admin-only doc-del-btn" onclick="deleteDoc(this)" '
+            f'<div class="admin-only doc-admin-actions">'
+            f'<button class="doc-edit-btn" onclick="editDoc(this)" '
+            f'data-filename="{fname_escaped}" title="Edit {fname_escaped}">✎ Edit</button>'
+            f'<button class="doc-del-btn" onclick="deleteDoc(this)" '
             f'data-filename="{fname_escaped}" title="Delete {fname_escaped}">✕ Delete</button>'
+            f'</div>'
             f"</header>"
             f'<div class="doc-body">{body}</div>'
             f"</section>"
@@ -291,19 +295,38 @@ body.admin-mode .admin-bar {{
   opacity: 0.85;
 }}
 
-.doc-del-btn {{
+.doc-admin-actions {{
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}}
+
+.doc-edit-btn, .doc-del-btn {{
   align-items: center;
   gap: 0.3rem;
-  margin-left: auto;
   padding: 0.3rem 0.7rem;
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 6px;
-  color: var(--muted);
   font-family: var(--font-mono);
   font-size: 0.65rem;
   cursor: pointer;
   transition: all 0.2s;
+}}
+
+.doc-edit-btn {{
+  color: var(--muted);
+}}
+
+.doc-edit-btn:hover {{
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: var(--s2);
+}}
+
+.doc-del-btn {{
+  color: var(--muted);
 }}
 
 .doc-del-btn:hover {{
@@ -768,6 +791,26 @@ body.admin-mode .doc-meta {{
   </div>
 </div>
 
+<!-- Edit document modal -->
+<div class="modal-overlay" id="editDocModal" onclick="closeEditModal(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeEditModal()">✕</button>
+    <div class="modal-title">Edit Document</div>
+    <div class="form-group">
+      <label class="form-label" for="editFilename">Filename</label>
+      <input class="form-input" type="text" id="editFilename" spellcheck="false">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="editContent">Content (Markdown)</label>
+      <textarea class="form-input form-textarea" id="editContent" style="min-height:340px;"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeEditModal()">Cancel</button>
+      <button class="btn-primary" onclick="saveEditDoc()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Rebuild reminder banner -->
 <div class="rebuild-banner" id="rebuildBanner">
   Changes saved. Run: <code>python build_documents.py &amp;&amp; git push</code> to publish.
@@ -907,6 +950,68 @@ body.admin-mode .doc-meta {{
       alert('Delete failed: ' + e.message + '\\nMake sure you selected the document_md/ folder.');
     }}
   }}
+
+  // ── Edit ──
+  var editingOriginalFilename = null;
+
+  async function editDoc(btn) {{
+    if (!dirHandle) {{
+      var ok = confirm('Select the document_md/ folder to enable editing.');
+      if (ok) await pickFolder();
+      if (!dirHandle) return;
+    }}
+    var filename = btn.getAttribute('data-filename');
+    try {{
+      var fileHandle = await dirHandle.getFileHandle(filename);
+      var file = await fileHandle.getFile();
+      var content = await file.text();
+      editingOriginalFilename = filename;
+      document.getElementById('editFilename').value = filename.replace(/\\.md$/, '');
+      document.getElementById('editContent').value = content;
+      document.getElementById('editDocModal').classList.add('open');
+      setTimeout(function() {{ document.getElementById('editContent').focus(); }}, 50);
+    }} catch(e) {{
+      alert('Could not read file: ' + e.message + '\\nMake sure you selected the correct document_md/ folder.');
+    }}
+  }}
+
+  function closeEditModal(e) {{
+    if (!e || e.target === document.getElementById('editDocModal')) {{
+      document.getElementById('editDocModal').classList.remove('open');
+      editingOriginalFilename = null;
+    }}
+  }}
+
+  async function saveEditDoc() {{
+    var nameRaw = document.getElementById('editFilename').value.trim();
+    var content = document.getElementById('editContent').value;
+    if (!nameRaw) {{ alert('Enter a filename.'); return; }}
+    var filename = nameRaw.replace(/\\.md$/, '') + '.md';
+
+    if (!dirHandle) {{ alert('No folder selected.'); return; }}
+
+    try {{
+      if (editingOriginalFilename && filename !== editingOriginalFilename) {{
+        try {{ await dirHandle.removeEntry(editingOriginalFilename); }} catch(e) {{}}
+      }}
+      var fileHandle = await dirHandle.getFileHandle(filename, {{ create: true }});
+      var writable = await fileHandle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      closeEditModal();
+      setStatus('Saved: ' + filename, true);
+      document.getElementById('rebuildBanner').classList.add('show');
+    }} catch(e) {{
+      alert('Save failed: ' + e.message);
+    }}
+  }}
+
+  // Close any open modal on Escape
+  document.addEventListener('keydown', function(e) {{
+    if (e.key === 'Escape') {{
+      closeNewModal(); closeDelModal(); closeEditModal();
+    }}
+  }});
 </script>
 </body>
 </html>
