@@ -217,6 +217,23 @@ body.admin-mode .admin-bar {
   color: var(--cyan);
 }
 
+.admin-upload-btn {
+  padding: 0.4rem 1rem;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+}
+
+.admin-upload-btn:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
 .admin-new-btn {
   background: var(--cyan);
   border: none;
@@ -665,9 +682,11 @@ body.admin-mode .doc-meta {
   </div>
 
   <div class="admin-bar">
-    <span class="admin-status warn" id="adminStatus">No directory selected — click Pick Folder to begin</span>
+    <span class="admin-status warn" id="adminStatus">No directory selected — click Pick Folder to save directly, or upload without it</span>
     <button class="admin-pick-btn" onclick="pickFolder()">📁 Pick Folder</button>
+    <button class="admin-upload-btn" onclick="uploadDocs()">⬆ Upload .md</button>
     <button class="admin-new-btn" onclick="openNewModal()">＋ New Document</button>
+    <input type="file" id="uploadInput" accept=".md" multiple style="display:none">
   </div>
 
   <div class="layout">
@@ -901,7 +920,7 @@ body.admin-mode .doc-meta {
     </main>
   </div>
 
-  <div class="footer-note">generated 01 Dec 2026, 05:45 UTC · rahulnaik99.github.io/documents.html</div>
+  <div class="footer-note">generated 01 Dec 2026, 05:53 UTC · rahulnaik99.github.io/documents.html</div>
 </div>
 
 <!-- New document modal -->
@@ -1090,6 +1109,85 @@ body.admin-mode .doc-meta {
     btn.addEventListener('animationend', function() { btn.classList.remove('nudge'); }, { once: true });
     setStatus('Pick the document_md/ folder first, then click Edit again.', false);
     document.querySelector('.admin-bar').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ── Upload ──
+  function uploadDocs() {
+    var input = document.getElementById('uploadInput');
+    input.value = '';
+    input.onchange = async function(e) {
+      var files = Array.from(e.target.files);
+      if (!files.length) return;
+      var saved = [], failed = [];
+      for (var f of files) {
+        var content = await f.text();
+        var filename = f.name;
+        if (dirHandle) {
+          try {
+            var fh = await dirHandle.getFileHandle(filename, { create: true });
+            var w = await fh.createWritable();
+            await w.write(content);
+            await w.close();
+            saved.push(filename);
+          } catch(err) {
+            failed.push(filename + ' (' + err.message + ')');
+          }
+        } else {
+          var blob = new Blob([content], { type: 'text/markdown' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url; a.download = filename; a.click();
+          URL.revokeObjectURL(url);
+          saved.push(filename);
+        }
+        addDocSection(filename, content);
+      }
+      var msg = saved.length ? 'Uploaded: ' + saved.join(', ') : '';
+      if (failed.length) msg += (msg ? ' | Failed: ' : 'Failed: ') + failed.join(', ');
+      setStatus(msg, !failed.length);
+      document.getElementById('rebuildBanner').classList.add('show');
+    };
+    input.click();
+  }
+
+  function addDocSection(filename, content) {
+    var slug = filename.replace(/\.md$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'doc';
+    var anchor = 'doc-' + slug;
+    var rawB64 = btoa(unescape(encodeURIComponent(content)));
+    var bodyHtml = window.marked ? marked.parse(content) : '<pre>' + content.replace(/</g,'&lt;') + '</pre>';
+    var today = new Date().toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+
+    var section = document.createElement('section');
+    section.className = 'doc-section';
+    section.id = anchor;
+    section.setAttribute('data-filename', filename);
+    section.setAttribute('data-raw', rawB64);
+    section.innerHTML =
+      '<header class="doc-header">' +
+      '<span class="doc-file">' + filename + '</span>' +
+      '<span class="doc-title">' + filename + '</span>' +
+      '<span class="doc-meta">updated ' + today + '</span>' +
+      '<div class="admin-only doc-admin-actions" style="display:flex">' +
+      '<button class="doc-edit-btn" onclick="editDoc(this)" data-filename="' + filename + '" title="Edit">✎ Edit</button>' +
+      '<button class="doc-del-btn" onclick="deleteDoc(this)" data-filename="' + filename + '" title="Delete">✕ Delete</button>' +
+      '</div></header>' +
+      '<div class="doc-body">' + bodyHtml + '</div>';
+
+    section.querySelectorAll('pre code').forEach(function(el) {
+      try { hljs.highlightElement(el); } catch(ignore) {}
+    });
+
+    document.querySelector('.docs').appendChild(section);
+
+    var toc = document.querySelector('.toc');
+    var newBtn = toc.querySelector('.toc-new-btn');
+    var link = document.createElement('a');
+    link.className = 'toc-link';
+    link.href = '#' + anchor;
+    link.innerHTML = '<span class="toc-name">' + filename + '</span>';
+    toc.insertBefore(link, newBtn || null);
+
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function openNewModal() {
