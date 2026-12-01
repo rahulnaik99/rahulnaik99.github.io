@@ -791,6 +791,22 @@ body.admin-mode .doc-meta {{
   </div>
 </div>
 
+<!-- Admin password modal -->
+<div class="modal-overlay" id="pwdModal" onclick="closePwdModal(event)">
+  <div class="modal" style="max-width:360px;">
+    <button class="modal-close" onclick="closePwdModal()">✕</button>
+    <div class="modal-title">Admin Access</div>
+    <div class="form-group">
+      <label class="form-label" for="adminPwd">Password</label>
+      <input class="form-input" type="password" id="adminPwd" placeholder="Enter password" autocomplete="off">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closePwdModal()">Cancel</button>
+      <button class="btn-primary" onclick="checkPassword()">Unlock</button>
+    </div>
+  </div>
+</div>
+
 <!-- Edit document modal -->
 <div class="modal-overlay" id="editDocModal" onclick="closeEditModal(event)">
   <div class="modal">
@@ -823,6 +839,7 @@ body.admin-mode .doc-meta {{
 
 <script src="assets/js/main.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
 <script>
   document.querySelectorAll('pre code').forEach(function(el) {{ try {{ hljs.highlightElement(el); }} catch(e) {{}} }});
 
@@ -842,10 +859,44 @@ body.admin-mode .doc-meta {{
   var pendingDelBtn = null;
 
   function toggleAdmin() {{
-    var body = document.body;
-    var btn = document.getElementById('adminToggleBtn');
-    body.classList.toggle('admin-mode');
-    btn.classList.toggle('active', body.classList.contains('admin-mode'));
+    if (document.body.classList.contains('admin-mode')) {{
+      document.body.classList.remove('admin-mode');
+      document.getElementById('adminToggleBtn').classList.remove('active');
+      sessionStorage.removeItem('rn-admin');
+    }} else {{
+      if (sessionStorage.getItem('rn-admin') === '1') {{
+        enableAdmin();
+      }} else {{
+        document.getElementById('pwdModal').classList.add('open');
+        setTimeout(function() {{ document.getElementById('adminPwd').focus(); }}, 50);
+      }}
+    }}
+  }}
+
+  function enableAdmin() {{
+    document.body.classList.add('admin-mode');
+    document.getElementById('adminToggleBtn').classList.add('active');
+  }}
+
+  function checkPassword() {{
+    var pwd = document.getElementById('adminPwd').value;
+    if (pwd === '1812') {{
+      sessionStorage.setItem('rn-admin', '1');
+      document.getElementById('adminPwd').value = '';
+      document.getElementById('pwdModal').classList.remove('open');
+      enableAdmin();
+    }} else {{
+      document.getElementById('adminPwd').value = '';
+      document.getElementById('adminPwd').placeholder = 'Wrong password — try again';
+      document.getElementById('adminPwd').focus();
+    }}
+  }}
+
+  function closePwdModal(e) {{
+    if (!e || e.target === document.getElementById('pwdModal')) {{
+      document.getElementById('pwdModal').classList.remove('open');
+      document.getElementById('adminPwd').value = '';
+    }}
   }}
 
   document.addEventListener('keydown', function(e) {{
@@ -998,6 +1049,27 @@ body.admin-mode .doc-meta {{
       var writable = await fileHandle.createWritable();
       await writable.write(content);
       await writable.close();
+
+      // Live-update the section in the page
+      var lookupName = editingOriginalFilename || filename;
+      var section = document.querySelector('.doc-section[data-filename="' + lookupName + '"]');
+      if (section) {{
+        section.setAttribute('data-filename', filename);
+        var fileTag = section.querySelector('.doc-file');
+        if (fileTag) fileTag.textContent = filename;
+        var bodyDiv = section.querySelector('.doc-body');
+        if (bodyDiv && window.marked) {{
+          bodyDiv.innerHTML = marked.parse(content);
+          bodyDiv.querySelectorAll('pre code').forEach(function(el) {{
+            try {{ hljs.highlightElement(el); }} catch(ignore) {{}}
+          }});
+        }}
+        section.querySelectorAll('[data-filename]').forEach(function(el) {{
+          el.setAttribute('data-filename', filename);
+          if (el.title) el.title = el.title.replace(lookupName, filename);
+        }});
+      }}
+
       closeEditModal();
       setStatus('Saved: ' + filename, true);
       document.getElementById('rebuildBanner').classList.add('show');
@@ -1006,10 +1078,13 @@ body.admin-mode .doc-meta {{
     }}
   }}
 
-  // Close any open modal on Escape
+  // Close any open modal on Escape; Enter submits password modal
   document.addEventListener('keydown', function(e) {{
     if (e.key === 'Escape') {{
-      closeNewModal(); closeDelModal(); closeEditModal();
+      closeNewModal(); closeDelModal(); closeEditModal(); closePwdModal();
+    }}
+    if (e.key === 'Enter' && document.getElementById('pwdModal').classList.contains('open')) {{
+      checkPassword();
     }}
   }});
 </script>
