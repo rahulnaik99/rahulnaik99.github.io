@@ -264,6 +264,16 @@ body.admin-mode .admin-bar {{
 .admin-status.ready {{ color: var(--green); }}
 .admin-status.warn {{ color: var(--cyan); }}
 
+@keyframes nudge-btn {{
+  0%,100% {{ transform: translateX(0); }}
+  20%  {{ transform: translateX(-6px); }}
+  40%  {{ transform: translateX(5px); }}
+  60%  {{ transform: translateX(-4px); }}
+  80%  {{ transform: translateX(3px); }}
+}}
+
+.admin-pick-btn.nudge {{ animation: nudge-btn 0.45s ease; border-color: var(--cyan); color: var(--cyan); }}
+
 .admin-pick-btn, .admin-new-btn {{
   padding: 0.4rem 1rem;
   border-radius: 7px;
@@ -905,14 +915,16 @@ body.admin-mode .doc-meta {{
 
   async function pickFolder() {{
     if (!window.showDirectoryPicker) {{
-      setStatus('File System Access API not supported in this browser. Use Chrome or Edge.', false);
+      setStatus('File System Access API not supported — use Chrome or Edge.', false);
       return;
     }}
     try {{
+      setStatus('Opening folder picker — navigate to your document_md/ folder and click Select Folder…', false);
       dirHandle = await window.showDirectoryPicker({{ mode: 'readwrite' }});
-      setStatus('Folder ready: ' + dirHandle.name, true);
+      setStatus('✓ Folder ready: ' + dirHandle.name + ' — you can now Edit or Delete documents.', true);
     }} catch(e) {{
       if (e.name !== 'AbortError') setStatus('Could not open folder: ' + e.message, false);
+      else setStatus('No folder selected — click Pick Folder to begin.', false);
     }}
   }}
 
@@ -920,6 +932,17 @@ body.admin-mode .doc-meta {{
     var el = document.getElementById('adminStatus');
     el.textContent = msg;
     el.className = 'admin-status ' + (ok ? 'ready' : 'warn');
+  }}
+
+  function nudgePickFolder() {{
+    var btn = document.querySelector('.admin-pick-btn');
+    if (!btn) return;
+    btn.classList.remove('nudge');
+    void btn.offsetWidth; // force reflow to restart animation
+    btn.classList.add('nudge');
+    btn.addEventListener('animationend', function() {{ btn.classList.remove('nudge'); }}, {{ once: true }});
+    setStatus('Pick the document_md/ folder first, then click Edit again.', false);
+    document.querySelector('.admin-bar').scrollIntoView({{ behavior: 'smooth', block: 'nearest' }});
   }}
 
   function openNewModal() {{
@@ -1007,8 +1030,8 @@ body.admin-mode .doc-meta {{
 
   async function editDoc(btn) {{
     if (!dirHandle) {{
-      var ok = confirm('Select the document_md/ folder to enable editing.');
-      if (ok) await pickFolder();
+      nudgePickFolder();
+      await pickFolder();
       if (!dirHandle) return;
     }}
     var filename = btn.getAttribute('data-filename');
