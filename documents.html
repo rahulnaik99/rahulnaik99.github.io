@@ -234,6 +234,28 @@ body.admin-mode .admin-bar {
   color: var(--green);
 }
 
+.admin-gh-btn {
+  padding: 0.4rem 1rem;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+}
+
+.admin-gh-btn:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.admin-gh-btn.connected {
+  border-color: var(--green);
+  color: var(--green);
+}
+
 .admin-new-btn {
   background: var(--cyan);
   border: none;
@@ -682,8 +704,9 @@ body.admin-mode .doc-meta {
   </div>
 
   <div class="admin-bar">
-    <span class="admin-status warn" id="adminStatus">No directory selected — click Pick Folder to save directly, or upload without it</span>
-    <button class="admin-pick-btn" onclick="pickFolder()">📁 Pick Folder</button>
+    <span class="admin-status warn" id="adminStatus">Connect GitHub to save directly to the repo</span>
+    <button class="admin-gh-btn" id="adminGhBtn" onclick="openGhModal()">🔗 GitHub</button>
+    <button class="admin-pick-btn" onclick="pickFolder()">📁 Local Folder</button>
     <button class="admin-upload-btn" onclick="uploadDocs()">⬆ Upload .md</button>
     <button class="admin-new-btn" onclick="openNewModal()">＋ New Document</button>
     <input type="file" id="uploadInput" accept=".md" multiple style="display:none">
@@ -920,7 +943,7 @@ body.admin-mode .doc-meta {
     </main>
   </div>
 
-  <div class="footer-note">generated 01 Dec 2026, 05:53 UTC · rahulnaik99.github.io/documents.html</div>
+  <div class="footer-note">generated 01 Dec 2026, 06:04 UTC · rahulnaik99.github.io/documents.html</div>
 </div>
 
 <!-- New document modal -->
@@ -958,6 +981,31 @@ body.admin-mode .doc-meta {
     <div class="modal-actions">
       <button class="btn-secondary" onclick="closeDelModal()">Cancel</button>
       <button class="btn-primary" id="confirmDelBtn" style="background:#e74c3c;" onclick="confirmDelete()">Delete File</button>
+    </div>
+  </div>
+</div>
+
+<!-- GitHub token modal -->
+<div class="modal-overlay" id="ghModal" onclick="closeGhModal(event)">
+  <div class="modal" style="max-width:440px;">
+    <button class="modal-close" onclick="closeGhModal()">✕</button>
+    <div class="modal-title">Connect to GitHub</div>
+    <p style="font-size:0.85rem;color:var(--text2);margin:0 0 1.2rem;">
+      Saves edits directly to <code>rahulnaik99/rahulnaik99.github.io</code>.<br>
+      GitHub Actions will auto-rebuild <code>documents.html</code> within ~30 s.
+    </p>
+    <div class="form-group">
+      <label class="form-label" for="ghTokenInput">Personal Access Token</label>
+      <input class="form-input" type="password" id="ghTokenInput" placeholder="ghp_..." autocomplete="off">
+    </div>
+    <div class="modal-hint">
+      Create a <strong>classic PAT</strong> with <code>repo</code> scope at
+      <code>github.com/settings/tokens</code>.<br>
+      Token is kept in <code>sessionStorage</code> only — cleared when the tab closes.
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeGhModal()">Cancel</button>
+      <button class="btn-primary" onclick="connectGitHub()">Connect</button>
     </div>
   </div>
 </div>
@@ -1005,7 +1053,7 @@ body.admin-mode .doc-meta {
 
 <!-- Rebuild reminder banner -->
 <div class="rebuild-banner" id="rebuildBanner">
-  Changes saved. Run: <code>python build_documents.py &amp;&amp; git push</code> to publish.
+  <span class="rebuild-msg">Changes saved. Run: <code>python build_documents.py &amp;&amp; git push</code> to publish.</span>
   <button class="rebuild-banner-close" onclick="document.getElementById('rebuildBanner').classList.remove('show')">✕</button>
 </div>
 
@@ -1033,6 +1081,90 @@ body.admin-mode .doc-meta {
   // ── Admin ──
   var dirHandle = null;
   var pendingDelBtn = null;
+
+  // ── GitHub API ──
+  var GH_OWNER = 'rahulnaik99';
+  var GH_REPO  = 'rahulnaik99.github.io';
+  var GH_BRANCH = 'main';
+
+  function ghToken() { return sessionStorage.getItem('gh-token'); }
+
+  async function ghGetFileSha(filename) {
+    var res = await fetch(
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      { headers: { 'Authorization': 'Bearer ' + ghToken(), 'Accept': 'application/vnd.github+json' } }
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('GitHub API ' + res.status);
+    return (await res.json()).sha;
+  }
+
+  async function saveToGitHub(filename, content) {
+    var sha = await ghGetFileSha(filename);
+    var body = {
+      message: (sha ? 'Update' : 'Add') + ' ' + filename + ' via admin panel',
+      content: btoa(unescape(encodeURIComponent(content))),
+      branch: GH_BRANCH
+    };
+    if (sha) body.sha = sha;
+    var res = await fetch(
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      { method: 'PUT', headers: { 'Authorization': 'Bearer ' + ghToken(), 'Content-Type': 'application/json', 'Accept': 'application/vnd.github+json' }, body: JSON.stringify(body) }
+    );
+    if (!res.ok) { var e = await res.json(); throw new Error(e.message || 'GitHub save failed'); }
+  }
+
+  async function deleteFromGitHub(filename) {
+    var sha = await ghGetFileSha(filename);
+    if (!sha) throw new Error('File not found in repo');
+    var res = await fetch(
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + ghToken(), 'Content-Type': 'application/json', 'Accept': 'application/vnd.github+json' }, body: JSON.stringify({ message: 'Delete ' + filename + ' via admin panel', sha: sha, branch: GH_BRANCH }) }
+    );
+    if (!res.ok) { var e = await res.json(); throw new Error(e.message || 'GitHub delete failed'); }
+  }
+
+  function openGhModal() {
+    document.getElementById('ghModal').classList.add('open');
+    setTimeout(function() { document.getElementById('ghTokenInput').focus(); }, 50);
+  }
+
+  function closeGhModal(e) {
+    if (!e || e.target === document.getElementById('ghModal')) {
+      document.getElementById('ghModal').classList.remove('open');
+    }
+  }
+
+  async function connectGitHub() {
+    var token = document.getElementById('ghTokenInput').value.trim();
+    if (!token) { alert('Enter a token.'); return; }
+    try {
+      var res = await fetch('https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO,
+        { headers: { 'Authorization': 'Bearer ' + token } });
+      if (!res.ok) throw new Error('Invalid token or no repo access (status ' + res.status + ')');
+      sessionStorage.setItem('gh-token', token);
+      document.getElementById('ghTokenInput').value = '';
+      closeGhModal();
+      updateGhStatus(true);
+    } catch(e) { alert('Connection failed: ' + e.message); }
+  }
+
+  function updateGhStatus(connected) {
+    var btn = document.getElementById('adminGhBtn');
+    btn.textContent = connected ? '✓ GitHub' : '🔗 GitHub';
+    btn.classList.toggle('connected', connected);
+    setStatus(connected
+      ? '✓ GitHub connected — edits commit directly to the repo and rebuild automatically.'
+      : 'Connect GitHub to save directly, or use Local Folder / download fallback.', connected);
+  }
+
+  function showRebuildBanner(viaGitHub) {
+    var b = document.getElementById('rebuildBanner');
+    b.querySelector('span.rebuild-msg').innerHTML = viaGitHub
+      ? 'Pushed to GitHub — site rebuilding automatically (~30 s).'
+      : 'Saved. Run: <code>python build_documents.py &amp;&amp; git push</code> to publish.';
+    b.classList.add('show');
+  }
 
   function toggleAdmin() {
     if (document.body.classList.contains('admin-mode')) {
@@ -1122,21 +1254,21 @@ body.admin-mode .doc-meta {
       for (var f of files) {
         var content = await f.text();
         var filename = f.name;
-        if (dirHandle) {
+        if (ghToken()) {
+          try {
+            await saveToGitHub(filename, content);
+            saved.push(filename);
+          } catch(err) { failed.push(filename + ' (' + err.message + ')'); }
+        } else if (dirHandle) {
           try {
             var fh = await dirHandle.getFileHandle(filename, { create: true });
-            var w = await fh.createWritable();
-            await w.write(content);
-            await w.close();
+            var w = await fh.createWritable(); await w.write(content); await w.close();
             saved.push(filename);
-          } catch(err) {
-            failed.push(filename + ' (' + err.message + ')');
-          }
+          } catch(err) { failed.push(filename + ' (' + err.message + ')'); }
         } else {
           var blob = new Blob([content], { type: 'text/markdown' });
           var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url; a.download = filename; a.click();
+          var a = document.createElement('a'); a.href = url; a.download = filename; a.click();
           URL.revokeObjectURL(url);
           saved.push(filename);
         }
@@ -1145,7 +1277,7 @@ body.admin-mode .doc-meta {
       var msg = saved.length ? 'Uploaded: ' + saved.join(', ') : '';
       if (failed.length) msg += (msg ? ' | Failed: ' : 'Failed: ') + failed.join(', ');
       setStatus(msg, !failed.length);
-      document.getElementById('rebuildBanner').classList.add('show');
+      showRebuildBanner(!!ghToken());
     };
     input.click();
   }
@@ -1209,28 +1341,31 @@ body.admin-mode .doc-meta {
     if (!nameRaw) { alert('Enter a filename.'); return; }
     var filename = nameRaw.replace(/\.md$/, '') + '.md';
 
-    if (!dirHandle) {
-      // Fallback: download file
+    if (ghToken()) {
+      try {
+        await saveToGitHub(filename, content);
+        addDocSection(filename, content);
+        closeNewModal();
+        setStatus('Committed: ' + filename, true);
+        showRebuildBanner(true);
+      } catch(e) { alert('GitHub save failed: ' + e.message); }
+    } else if (dirHandle) {
+      try {
+        var fh = await dirHandle.getFileHandle(filename, { create: true });
+        var w = await fh.createWritable(); await w.write(content); await w.close();
+        addDocSection(filename, content);
+        closeNewModal();
+        setStatus('Saved: ' + filename, true);
+        showRebuildBanner(false);
+      } catch(e) { alert('Save failed: ' + e.message); }
+    } else {
       var blob = new Blob([content], { type: 'text/markdown' });
       var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
+      var a = document.createElement('a'); a.href = url; a.download = filename; a.click();
       URL.revokeObjectURL(url);
+      addDocSection(filename, content);
       closeNewModal();
-      document.getElementById('rebuildBanner').classList.add('show');
-      return;
-    }
-
-    try {
-      var fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-      var writable = await fileHandle.createWritable();
-      await writable.write(content);
-      await writable.close();
-      closeNewModal();
-      setStatus('Saved: ' + filename, true);
-      document.getElementById('rebuildBanner').classList.add('show');
-    } catch(e) {
-      alert('Save failed: ' + e.message);
+      showRebuildBanner(false);
     }
   }
 
@@ -1252,21 +1387,27 @@ body.admin-mode .doc-meta {
     if (!pendingDelBtn) return;
     var filename = pendingDelBtn.getAttribute('data-filename');
 
-    if (!dirHandle) {
+    if (ghToken()) {
+      try {
+        await deleteFromGitHub(filename);
+        var section = pendingDelBtn.closest('.doc-section');
+        if (section) section.remove();
+        closeDelModal();
+        setStatus('Deleted: ' + filename, true);
+        showRebuildBanner(true);
+      } catch(e) { alert('GitHub delete failed: ' + e.message); }
+    } else if (dirHandle) {
+      try {
+        await dirHandle.removeEntry(filename);
+        var section = pendingDelBtn.closest('.doc-section');
+        if (section) section.remove();
+        closeDelModal();
+        setStatus('Deleted: ' + filename, true);
+        showRebuildBanner(false);
+      } catch(e) { alert('Delete failed: ' + e.message); }
+    } else {
       closeDelModal();
-      alert('Select a folder first (Pick Folder), then try again.');
-      return;
-    }
-
-    try {
-      await dirHandle.removeEntry(filename);
-      var section = pendingDelBtn.closest('.doc-section');
-      if (section) section.remove();
-      closeDelModal();
-      setStatus('Deleted: ' + filename, true);
-      document.getElementById('rebuildBanner').classList.add('show');
-    } catch(e) {
-      alert('Delete failed: ' + e.message + '\nMake sure you selected the document_md/ folder.');
+      alert('Connect GitHub (🔗 GitHub button) or pick a Local Folder to delete files.');
     }
   }
 
@@ -1332,43 +1473,55 @@ body.admin-mode .doc-meta {
     if (!nameRaw) { alert('Enter a filename.'); return; }
     var filename = nameRaw.replace(/\.md$/, '') + '.md';
 
-    if (dirHandle) {
+    if (ghToken()) {
+      try {
+        if (editingOriginalFilename && filename !== editingOriginalFilename) {
+          try { await deleteFromGitHub(editingOriginalFilename); } catch(e) {}
+        }
+        await saveToGitHub(filename, content);
+        liveUpdateSection(filename, content);
+        closeEditModal();
+        setStatus('Committed: ' + filename, true);
+        showRebuildBanner(true);
+      } catch(e) { alert('GitHub save failed: ' + e.message); }
+    } else if (dirHandle) {
       try {
         if (editingOriginalFilename && filename !== editingOriginalFilename) {
           try { await dirHandle.removeEntry(editingOriginalFilename); } catch(e) {}
         }
-        var fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-        var writable = await fileHandle.createWritable();
-        await writable.write(content);
-        await writable.close();
+        var fh = await dirHandle.getFileHandle(filename, { create: true });
+        var w = await fh.createWritable(); await w.write(content); await w.close();
         liveUpdateSection(filename, content);
         closeEditModal();
         setStatus('Saved: ' + filename, true);
-        document.getElementById('rebuildBanner').classList.add('show');
-      } catch(e) {
-        alert('Save failed: ' + e.message);
-      }
+        showRebuildBanner(false);
+      } catch(e) { alert('Save failed: ' + e.message); }
     } else {
       var blob = new Blob([content], { type: 'text/markdown' });
       var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
+      var a = document.createElement('a'); a.href = url; a.download = filename; a.click();
       URL.revokeObjectURL(url);
       liveUpdateSection(filename, content);
       closeEditModal();
-      document.getElementById('rebuildBanner').classList.add('show');
+      showRebuildBanner(false);
     }
   }
 
-  // Close any open modal on Escape; Enter submits password modal
+  // Close any open modal on Escape; Enter submits password/github modals
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
-      closeNewModal(); closeDelModal(); closeEditModal(); closePwdModal();
+      closeNewModal(); closeDelModal(); closeEditModal(); closePwdModal(); closeGhModal();
     }
     if (e.key === 'Enter' && document.getElementById('pwdModal').classList.contains('open')) {
       checkPassword();
     }
+    if (e.key === 'Enter' && document.getElementById('ghModal').classList.contains('open')) {
+      connectGitHub();
+    }
   });
+
+  // Restore GitHub connection from sessionStorage on page load
+  if (ghToken()) updateGhStatus(true);
 </script>
 </body>
 </html>
