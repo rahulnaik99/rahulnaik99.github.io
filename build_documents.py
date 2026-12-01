@@ -51,16 +51,19 @@ def build():
         mtime = datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc)
         updated = mtime.strftime("%d %b %Y")
         anchor = f"doc-{slug}"
+        fname_escaped = html.escape(f.name)
         toc_items.append(
             f'<a class="toc-link" href="#{anchor}">'
-            f'<span class="toc-name">{html.escape(f.name)}</span></a>'
+            f'<span class="toc-name">{fname_escaped}</span></a>'
         )
         sections.append(
-            f'<section class="doc-section" id="{anchor}">'
+            f'<section class="doc-section" id="{anchor}" data-filename="{fname_escaped}">'
             f'<header class="doc-header">'
-            f'<span class="doc-file">{html.escape(f.name)}</span>'
+            f'<span class="doc-file">{fname_escaped}</span>'
             f'<span class="doc-title">{html.escape(title)}</span>'
             f'<span class="doc-meta">updated {updated}</span>'
+            f'<button class="admin-only doc-del-btn" onclick="deleteDoc(this)" '
+            f'data-filename="{fname_escaped}" title="Delete {fname_escaped}">✕ Delete</button>'
             f"</header>"
             f'<div class="doc-body">{body}</div>'
             f"</section>"
@@ -89,10 +92,17 @@ body {{
 .page-wrap {{ padding-top: 60px; }}
 
 .page-head {{
-  max-width: 1100px;
+  max-width: 1300px;
   margin: 0 auto;
   padding: 3.5rem 2rem 1.5rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
 }}
+
+.page-head-text {{ flex: 1; min-width: 0; }}
 
 .page-eyebrow {{
   font-family: var(--font-mono);
@@ -115,13 +125,36 @@ body {{
   margin: 0;
 }}
 
+.admin-toggle-btn {{
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}}
+
+.admin-toggle-btn:hover, .admin-toggle-btn.active {{
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: var(--s2);
+}}
+
 .layout {{
-  max-width: 1100px;
+  max-width: 1300px;
   margin: 0 auto;
   padding: 1rem 2rem 5rem;
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 2.5rem;
+  grid-template-columns: 190px 1fr;
+  gap: 2rem;
   align-items: start;
 }}
 
@@ -132,7 +165,7 @@ body {{
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 1.2rem;
+  padding: 1rem;
   max-height: calc(100vh - 120px);
   overflow-y: auto;
 }}
@@ -148,15 +181,16 @@ body {{
 
 .toc-link {{
   display: block;
-  padding: 0.45rem 0.6rem;
+  padding: 0.4rem 0.5rem;
   border-radius: 6px;
   color: var(--text2);
   text-decoration: none;
-  font-size: 0.82rem;
+  font-size: 0.75rem;
   font-family: var(--font-mono);
   border-left: 2px solid transparent;
   transition: all 0.2s;
   overflow-wrap: anywhere;
+  word-break: break-all;
 }}
 
 .toc-link:hover {{
@@ -171,6 +205,113 @@ body {{
   border-left-color: var(--cyan);
 }}
 
+.toc-new-btn {{
+  display: block;
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.5rem;
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: center;
+}}
+
+.toc-new-btn:hover {{
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: var(--s2);
+}}
+
+/* ── Admin controls ── */
+.admin-only {{
+  display: none;
+}}
+
+body.admin-mode .admin-only {{
+  display: flex;
+}}
+
+.admin-bar {{
+  display: none;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 0 2rem 1rem;
+}}
+
+body.admin-mode .admin-bar {{
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}}
+
+.admin-status {{
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  flex: 1;
+}}
+
+.admin-status.ready {{ color: var(--green); }}
+.admin-status.warn {{ color: var(--cyan); }}
+
+.admin-pick-btn, .admin-new-btn {{
+  padding: 0.4rem 1rem;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}}
+
+.admin-pick-btn {{
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+}}
+
+.admin-pick-btn:hover {{
+  border-color: var(--cyan);
+  color: var(--cyan);
+}}
+
+.admin-new-btn {{
+  background: var(--cyan);
+  border: none;
+  color: #000;
+  font-weight: 700;
+}}
+
+.admin-new-btn:hover {{
+  opacity: 0.85;
+}}
+
+.doc-del-btn {{
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+  padding: 0.3rem 0.7rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}}
+
+.doc-del-btn:hover {{
+  border-color: #e74c3c;
+  color: #e74c3c;
+  background: rgba(231, 76, 60, 0.07);
+}}
+
 /* ── Sections ── */
 .docs {{
   min-width: 0;
@@ -181,7 +322,7 @@ body {{
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 2rem;
-  margin-bottom: 2.5rem;
+  margin-bottom: 2rem;
   scroll-margin-top: 90px;
 }}
 
@@ -217,6 +358,10 @@ body {{
   font-size: 0.65rem;
   color: var(--muted);
   letter-spacing: 0.08em;
+}}
+
+body.admin-mode .doc-meta {{
+  margin-left: 0;
 }}
 
 /* ── Markdown body ── */
@@ -285,8 +430,208 @@ body {{
 .doc-body hr {{ border: none; border-top: 1px solid var(--border); margin: 2rem 0; }}
 .doc-body img {{ max-width: 100%; border-radius: 8px; }}
 
+/* ── Modal ── */
+.modal-overlay {{
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  z-index: 9000;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}}
+
+.modal-overlay.open {{
+  display: flex;
+}}
+
+.modal {{
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 2rem;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+}}
+
+.modal-title {{
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin: 0 0 1.5rem;
+}}
+
+.modal-close {{
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  transition: all 0.2s;
+}}
+
+.modal-close:hover {{
+  color: var(--text);
+  background: var(--s2);
+}}
+
+.form-group {{ margin-bottom: 1.2rem; }}
+
+.form-label {{
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}}
+
+.form-input {{
+  display: block;
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}}
+
+.form-input:focus {{
+  outline: none;
+  border-color: var(--cyan);
+}}
+
+.form-textarea {{
+  resize: vertical;
+  min-height: 220px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}}
+
+.modal-actions {{
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  margin-top: 1.5rem;
+}}
+
+.btn-secondary {{
+  padding: 0.5rem 1.1rem;
+  background: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}}
+
+.btn-secondary:hover {{
+  border-color: var(--cyan);
+  color: var(--cyan);
+}}
+
+.btn-primary {{
+  padding: 0.5rem 1.3rem;
+  background: var(--cyan);
+  border: none;
+  border-radius: 8px;
+  color: #000;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}}
+
+.btn-primary:hover {{
+  opacity: 0.85;
+}}
+
+.modal-hint {{
+  margin-top: 1rem;
+  padding: 0.7rem 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  line-height: 1.6;
+}}
+
+.modal-hint code {{
+  color: var(--cyan);
+  font-size: 0.75rem;
+}}
+
+/* ── Delete confirm modal ── */
+.del-filename {{
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--cyan);
+  background: var(--s2);
+  padding: 0.4rem 0.8rem;
+  border-radius: 6px;
+  display: inline-block;
+  margin: 0.5rem 0 1rem;
+}}
+
+.del-warning {{
+  color: var(--text2);
+  font-size: 0.9rem;
+  margin-bottom: 1.2rem;
+}}
+
+/* ── Post-action banner ── */
+.rebuild-banner {{
+  display: none;
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--cyan);
+  border-radius: 10px;
+  padding: 0.7rem 1.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text);
+  z-index: 8000;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+  max-width: 90vw;
+  text-align: center;
+}}
+
+.rebuild-banner.show {{ display: block; }}
+.rebuild-banner code {{ color: var(--cyan); }}
+.rebuild-banner-close {{
+  margin-left: 1rem;
+  cursor: pointer;
+  color: var(--muted);
+  background: none;
+  border: none;
+  font-size: 1rem;
+  vertical-align: middle;
+}}
+
 .footer-note {{
-  max-width: 1100px;
+  max-width: 1300px;
   margin: 0 auto;
   padding: 0 2rem 3rem;
   text-align: center;
@@ -301,6 +646,7 @@ body {{
   .toc {{ position: static; max-height: none; }}
   .doc-section {{ padding: 1.4rem; }}
   .doc-meta {{ margin-left: 0; }}
+  .page-head {{ align-items: flex-start; flex-direction: column; }}
 }}
 </style>
 </head>
@@ -352,15 +698,27 @@ body {{
 <div class="page-wrap">
 
   <div class="page-head">
-    <div class="page-eyebrow">// documentation</div>
-    <h1 class="page-title">Documents</h1>
-    <p class="page-sub">{len(md_files)} markdown documents, rendered for easy reading — newest stacked below with their file names.</p>
+    <div class="page-head-text">
+      <div class="page-eyebrow">// documentation</div>
+      <h1 class="page-title">Documents</h1>
+      <p class="page-sub">{len(md_files)} markdown documents, rendered for easy reading.</p>
+    </div>
+    <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdmin()" title="Toggle admin mode (Shift+A)">
+      ⚙ Admin
+    </button>
+  </div>
+
+  <div class="admin-bar">
+    <span class="admin-status warn" id="adminStatus">No directory selected — click Pick Folder to begin</span>
+    <button class="admin-pick-btn" onclick="pickFolder()">📁 Pick Folder</button>
+    <button class="admin-new-btn" onclick="openNewModal()">＋ New Document</button>
   </div>
 
   <div class="layout">
     <nav class="toc" aria-label="Document list">
       <div class="toc-label">Files ({len(md_files)})</div>
       {chr(10).join(toc_items)}
+      <button class="admin-only toc-new-btn" onclick="openNewModal()">＋ New</button>
     </nav>
 
     <main class="docs">
@@ -371,25 +729,184 @@ body {{
   <div class="footer-note">generated {generated} · rahulnaik99.github.io/documents.html</div>
 </div>
 
+<!-- New document modal -->
+<div class="modal-overlay" id="newDocModal" onclick="closeNewModal(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeNewModal()">✕</button>
+    <div class="modal-title">New Document</div>
+    <div class="form-group">
+      <label class="form-label" for="newFilename">Filename</label>
+      <input class="form-input" type="text" id="newFilename" placeholder="my-notes" spellcheck="false">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="newContent">Content (Markdown)</label>
+      <textarea class="form-input form-textarea" id="newContent" placeholder="# Title&#10;&#10;Write your markdown here..."></textarea>
+    </div>
+    <div class="modal-hint" id="newHint">
+      Select a folder first using <strong>Pick Folder</strong>, then click Save — the file will be written directly to <code>document_md/</code>.<br>
+      After saving: run <code>python build_documents.py</code> then <code>git push</code> to publish.
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeNewModal()">Cancel</button>
+      <button class="btn-primary" onclick="saveNewDoc()">Save to document_md/</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete confirm modal -->
+<div class="modal-overlay" id="delDocModal" onclick="closeDelModal(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeDelModal()">✕</button>
+    <div class="modal-title">Delete Document</div>
+    <p class="del-warning">This will remove the file from <code>document_md/</code>:</p>
+    <div class="del-filename" id="delFilename"></div>
+    <p class="del-warning">Run <code>python build_documents.py</code> and push after deleting to update the site.</p>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeDelModal()">Cancel</button>
+      <button class="btn-primary" id="confirmDelBtn" style="background:#e74c3c;" onclick="confirmDelete()">Delete File</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rebuild reminder banner -->
+<div class="rebuild-banner" id="rebuildBanner">
+  Changes saved. Run: <code>python build_documents.py &amp;&amp; git push</code> to publish.
+  <button class="rebuild-banner-close" onclick="document.getElementById('rebuildBanner').classList.remove('show')">✕</button>
+</div>
+
 <a href="https://api.whatsapp.com/send/?phone=919591522079" target="_blank" rel="noopener" class="wa-float" aria-label="Chat on WhatsApp">
   <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
 </a>
 
 <script src="assets/js/main.js"></script>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script>
   document.querySelectorAll('pre code').forEach(function(el) {{ try {{ hljs.highlightElement(el); }} catch(e) {{}} }});
-  // Highlight active TOC entry while scrolling
-  var links = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
-  var sections = links.map(function(l) {{ return document.querySelector(l.getAttribute('href')); }});
+
+  // Active TOC on scroll
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
+  var docSections = tocLinks.map(function(l) {{ return document.querySelector(l.getAttribute('href')); }});
   function onScroll() {{
     var y = window.scrollY + 120, idx = 0;
-    sections.forEach(function(s, i) {{ if (s && s.offsetTop <= y) idx = i; }});
-    links.forEach(function(l, i) {{ l.classList.toggle('active', i === idx); }});
+    docSections.forEach(function(s, i) {{ if (s && s.offsetTop <= y) idx = i; }});
+    tocLinks.forEach(function(l, i) {{ l.classList.toggle('active', i === idx); }});
   }}
   window.addEventListener('scroll', onScroll, {{ passive: true }});
   onScroll();
+
+  // ── Admin ──
+  var dirHandle = null;
+  var pendingDelBtn = null;
+
+  function toggleAdmin() {{
+    var body = document.body;
+    var btn = document.getElementById('adminToggleBtn');
+    body.classList.toggle('admin-mode');
+    btn.classList.toggle('active', body.classList.contains('admin-mode'));
+  }}
+
+  document.addEventListener('keydown', function(e) {{
+    if (e.shiftKey && e.key === 'A') toggleAdmin();
+  }});
+
+  async function pickFolder() {{
+    if (!window.showDirectoryPicker) {{
+      setStatus('File System Access API not supported in this browser. Use Chrome or Edge.', false);
+      return;
+    }}
+    try {{
+      dirHandle = await window.showDirectoryPicker({{ mode: 'readwrite' }});
+      setStatus('Folder ready: ' + dirHandle.name, true);
+    }} catch(e) {{
+      if (e.name !== 'AbortError') setStatus('Could not open folder: ' + e.message, false);
+    }}
+  }}
+
+  function setStatus(msg, ok) {{
+    var el = document.getElementById('adminStatus');
+    el.textContent = msg;
+    el.className = 'admin-status ' + (ok ? 'ready' : 'warn');
+  }}
+
+  function openNewModal() {{
+    document.getElementById('newFilename').value = '';
+    document.getElementById('newContent').value = '';
+    document.getElementById('newDocModal').classList.add('open');
+    setTimeout(function() {{ document.getElementById('newFilename').focus(); }}, 50);
+  }}
+
+  function closeNewModal(e) {{
+    if (!e || e.target === document.getElementById('newDocModal')) {{
+      document.getElementById('newDocModal').classList.remove('open');
+    }}
+  }}
+
+  async function saveNewDoc() {{
+    var nameRaw = document.getElementById('newFilename').value.trim();
+    var content = document.getElementById('newContent').value;
+    if (!nameRaw) {{ alert('Enter a filename.'); return; }}
+    var filename = nameRaw.replace(/\\.md$/, '') + '.md';
+
+    if (!dirHandle) {{
+      // Fallback: download file
+      var blob = new Blob([content], {{ type: 'text/markdown' }});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+      closeNewModal();
+      document.getElementById('rebuildBanner').classList.add('show');
+      return;
+    }}
+
+    try {{
+      var fileHandle = await dirHandle.getFileHandle(filename, {{ create: true }});
+      var writable = await fileHandle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      closeNewModal();
+      setStatus('Saved: ' + filename, true);
+      document.getElementById('rebuildBanner').classList.add('show');
+    }} catch(e) {{
+      alert('Save failed: ' + e.message);
+    }}
+  }}
+
+  function deleteDoc(btn) {{
+    pendingDelBtn = btn;
+    var filename = btn.getAttribute('data-filename');
+    document.getElementById('delFilename').textContent = filename;
+    document.getElementById('delDocModal').classList.add('open');
+  }}
+
+  function closeDelModal(e) {{
+    if (!e || e.target === document.getElementById('delDocModal')) {{
+      document.getElementById('delDocModal').classList.remove('open');
+      pendingDelBtn = null;
+    }}
+  }}
+
+  async function confirmDelete() {{
+    if (!pendingDelBtn) return;
+    var filename = pendingDelBtn.getAttribute('data-filename');
+
+    if (!dirHandle) {{
+      closeDelModal();
+      alert('Select a folder first (Pick Folder), then try again.');
+      return;
+    }}
+
+    try {{
+      await dirHandle.removeEntry(filename);
+      var section = pendingDelBtn.closest('.doc-section');
+      if (section) section.remove();
+      closeDelModal();
+      setStatus('Deleted: ' + filename, true);
+      document.getElementById('rebuildBanner').classList.add('show');
+    }} catch(e) {{
+      alert('Delete failed: ' + e.message + '\\nMake sure you selected the document_md/ folder.');
+    }}
+  }}
 </script>
 </body>
 </html>
