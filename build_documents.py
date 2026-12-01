@@ -37,45 +37,110 @@ def title_of(text: str, fallback: str) -> str:
     return fallback
 
 
+def _process_file(f: pathlib.Path, dir_prefix: str = "") -> dict:
+    raw = f.read_text(encoding="utf-8")
+    body = markdown.markdown(raw, extensions=md_extensions)
+    fname = f.name
+    rel_path = f"{dir_prefix}/{fname}" if dir_prefix else fname
+    slug_key = slugify(dir_prefix + "-" + fname) if dir_prefix else slugify(fname)
+    anchor = f"doc-{slug_key}"
+    title = title_of(raw, fname)
+    updated = datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).strftime("%d %b %Y")
+    raw_b64 = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+    return dict(
+        anchor=anchor, title=title, updated=updated, body=body,
+        raw_b64=raw_b64, fname=fname,
+        fname_esc=html.escape(fname),
+        rel_path=rel_path,
+        rel_path_esc=html.escape(rel_path),
+    )
+
+
+def _make_section(item: dict) -> str:
+    return (
+        f'<section class="doc-section" id="{item["anchor"]}" '
+        f'data-filename="{item["rel_path_esc"]}" data-raw="{item["raw_b64"]}">'
+        f'<header class="doc-header">'
+        f'<span class="doc-file">{item["fname_esc"]}</span>'
+        f'<span class="doc-title">{html.escape(item["title"])}</span>'
+        f'<span class="doc-meta">updated {item["updated"]}</span>'
+        f'<div class="admin-only doc-admin-actions">'
+        f'<button class="doc-edit-btn" onclick="editDoc(this)" '
+        f'data-filename="{item["rel_path_esc"]}" title="Edit">✎ Edit</button>'
+        f'<button class="doc-del-btn" onclick="deleteDoc(this)" '
+        f'data-filename="{item["rel_path_esc"]}" title="Delete">✕ Delete</button>'
+        f'</div>'
+        f'</header>'
+        f'<div class="doc-body">{item["body"]}</div>'
+        f'</section>'
+    )
+
+
 def build():
-    md_files = sorted(MD_DIR.glob("*.md"))
-    if not md_files:
+    root_files = sorted(f for f in MD_DIR.iterdir() if f.is_file() and f.suffix == ".md")
+    subdirs = sorted(d for d in MD_DIR.iterdir() if d.is_dir())
+
+    dir_data = []
+    for d in subdirs:
+        files = sorted(d.glob("*.md"))
+        if files:
+            dir_data.append((d.name, files))
+
+    total = len(root_files) + sum(len(fs) for _, fs in dir_data)
+    if total == 0:
         raise SystemExit(f"No .md files found in {MD_DIR}")
 
-    toc_items = []
-    sections = []
-    for f in md_files:
-        raw = f.read_text(encoding="utf-8")
-        body = markdown.markdown(raw, extensions=md_extensions)
-        slug = slugify(f.name)
-        title = title_of(raw, f.name)
-        mtime = datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc)
-        updated = mtime.strftime("%d %b %Y")
-        anchor = f"doc-{slug}"
-        fname_escaped = html.escape(f.name)
-        toc_items.append(
-            f'<a class="toc-link" href="#{anchor}">'
-            f'<span class="toc-name">{fname_escaped}</span></a>'
+    exp_parts: list[str] = []   # explorer sidebar
+    section_parts: list[str] = []  # main content
+
+    # Root files
+    for f in root_files:
+        item = _process_file(f)
+        exp_parts.append(
+            f'<a class="exp-file" href="#{item["anchor"]}" data-anchor="{item["anchor"]}">'
+            f'<span class="exp-file-icon">◦</span>'
+            f'<span class="exp-file-name">{item["fname_esc"]}</span></a>'
         )
-        raw_b64 = base64.b64encode(raw.encode("utf-8")).decode("ascii")
-        sections.append(
-            f'<section class="doc-section" id="{anchor}" data-filename="{fname_escaped}" data-raw="{raw_b64}">'
-            f'<header class="doc-header">'
-            f'<span class="doc-file">{fname_escaped}</span>'
-            f'<span class="doc-title">{html.escape(title)}</span>'
-            f'<span class="doc-meta">updated {updated}</span>'
-            f'<div class="admin-only doc-admin-actions">'
-            f'<button class="doc-edit-btn" onclick="editDoc(this)" '
-            f'data-filename="{fname_escaped}" title="Edit {fname_escaped}">✎ Edit</button>'
-            f'<button class="doc-del-btn" onclick="deleteDoc(this)" '
-            f'data-filename="{fname_escaped}" title="Delete {fname_escaped}">✕ Delete</button>'
+        section_parts.append(_make_section(item))
+
+    # Subdirectories
+    for dir_name, files in dir_data:
+        dir_slug = slugify(dir_name)
+        folder_id = f"xf-{dir_slug}"
+        content_id = f"xfc-{dir_slug}"
+        dir_name_esc = html.escape(dir_name)
+
+        child_links = []
+        for f in files:
+            item = _process_file(f, dir_name)
+            child_links.append(
+                f'<a class="exp-file exp-child" href="#{item["anchor"]}" data-anchor="{item["anchor"]}">'
+                f'<span class="exp-file-icon">◦</span>'
+                f'<span class="exp-file-name">{item["fname_esc"]}</span></a>'
+            )
+            section_parts.append(_make_section(item))
+
+        exp_parts.append(
+            f'<button class="exp-folder" id="{folder_id}" onclick="toggleExpFolder(\'{folder_id}\')" aria-expanded="true">'
+            f'<span class="exp-arrow">▾</span>'
+            f'<span class="exp-folder-name">{dir_name_esc}</span>'
+            f'<span class="exp-folder-count">{len(files)}</span></button>'
+            f'<div class="exp-folder-files" id="{content_id}">'
+            + "\n".join(child_links) +
             f'</div>'
-            f"</header>"
-            f'<div class="doc-body">{body}</div>'
-            f"</section>"
+        )
+
+        section_parts.insert(
+            len(section_parts) - len(files),
+            f'<div class="folder-divider" id="fdiv-{dir_slug}">'
+            f'<span class="fdiv-icon">▸</span>'
+            f'<span class="fdiv-name">{dir_name_esc}</span>'
+            f'<span class="fdiv-count">{len(files)} files</span>'
+            f'</div>',
         )
 
     generated = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+
 
     page = f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -159,56 +224,172 @@ body {{
   margin: 0 auto;
   padding: 1rem 2rem 5rem;
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 220px 1fr;
   gap: 2rem;
   align-items: start;
 }}
 
-/* ── TOC ── */
-.toc {{
+/* ── VS Code-style Explorer ── */
+.explorer {{
   position: sticky;
   top: 84px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 1rem;
+  padding: 0.75rem 0 0.75rem;
   max-height: calc(100vh - 120px);
   overflow-y: auto;
+  overflow-x: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
 }}
 
-.toc-label {{
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.2em;
+.exp-label {{
+  font-size: 0.58rem;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: 0.8rem;
+  padding: 0 0.9rem 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }}
 
-.toc-link {{
-  display: block;
-  padding: 0.4rem 0.5rem;
-  border-radius: 6px;
+.exp-total {{
+  background: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.6rem;
+}}
+
+.exp-file {{
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.9rem;
   color: var(--text2);
   text-decoration: none;
-  font-size: 0.75rem;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}}
+
+.exp-file:hover {{
+  background: var(--s2);
+  color: var(--text);
+}}
+
+.exp-file.active {{
+  background: rgba(0,212,255,0.08);
+  color: var(--cyan);
+  border-right: 2px solid var(--cyan);
+}}
+
+.exp-file-icon {{
+  color: var(--muted);
+  font-size: 0.65rem;
+  flex-shrink: 0;
+}}
+
+.exp-file-name {{
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}}
+
+.exp-child {{
+  padding-left: 1.6rem;
+}}
+
+.exp-folder {{
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.35rem 0.9rem;
+  background: none;
+  border: none;
+  color: var(--text);
   font-family: var(--font-mono);
-  border-left: 2px solid transparent;
-  transition: all 0.2s;
-  overflow-wrap: anywhere;
-  word-break: break-all;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s;
+  margin-top: 0.3rem;
 }}
 
-.toc-link:hover {{
-  color: var(--cyan);
+.exp-folder:hover {{
   background: var(--s2);
-  border-left-color: var(--cyan);
 }}
 
-.toc-link.active {{
-  color: var(--cyan);
+.exp-arrow {{
+  font-size: 0.7rem;
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}}
+
+.exp-folder[aria-expanded="false"] .exp-arrow {{
+  transform: rotate(-90deg);
+}}
+
+.exp-folder-name {{
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}}
+
+.exp-folder-count {{
+  font-size: 0.6rem;
+  color: var(--muted);
   background: var(--s2);
-  border-left-color: var(--cyan);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.05rem 0.35rem;
+  flex-shrink: 0;
+}}
+
+.exp-folder-files {{
+  overflow: hidden;
+  transition: max-height 0.2s ease;
+}}
+
+.exp-folder-files.collapsed {{
+  max-height: 0 !important;
+}}
+
+/* ── Folder divider in main content ── */
+.folder-divider {{
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  margin: 0.5rem 0 1rem;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: 90px;
+}}
+
+.fdiv-icon {{
+  color: var(--cyan);
+  font-size: 0.85rem;
+}}
+
+.fdiv-name {{
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+}}
+
+.fdiv-count {{
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--muted);
+  margin-left: auto;
 }}
 
 .toc-new-btn {{
@@ -717,7 +898,7 @@ body.admin-mode .doc-meta {{
 
 @media (max-width: 900px) {{
   .layout {{ grid-template-columns: 1fr; }}
-  .toc {{ position: static; max-height: none; }}
+  .explorer {{ position: static; max-height: 260px; border-radius: 10px; }}
   .doc-section {{ padding: 1.4rem; }}
   .doc-meta {{ margin-left: 0; }}
   .page-head {{ align-items: flex-start; flex-direction: column; }}
@@ -775,7 +956,7 @@ body.admin-mode .doc-meta {{
     <div class="page-head-text">
       <div class="page-eyebrow">// documentation</div>
       <h1 class="page-title">Documents</h1>
-      <p class="page-sub">{len(md_files)} markdown documents, rendered for easy reading.</p>
+      <p class="page-sub">{total} markdown documents across {len(dir_data)} folders.</p>
     </div>
     <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdmin()" title="Toggle admin mode (Shift+A)">
       ⚙ Admin
@@ -792,14 +973,14 @@ body.admin-mode .doc-meta {{
   </div>
 
   <div class="layout">
-    <nav class="toc" aria-label="Document list">
-      <div class="toc-label">Files ({len(md_files)})</div>
-      {chr(10).join(toc_items)}
+    <nav class="explorer" aria-label="Document explorer">
+      <div class="exp-label">DOCUMENT_MD <span class="exp-total">{total}</span></div>
+      {chr(10).join(exp_parts)}
       <button class="admin-only toc-new-btn" onclick="openNewModal()">＋ New</button>
     </nav>
 
     <main class="docs">
-      {chr(10).join(sections)}
+      {chr(10).join(section_parts)}
     </main>
   </div>
 
@@ -927,16 +1108,48 @@ body.admin-mode .doc-meta {{
 <script>
   document.querySelectorAll('pre code').forEach(function(el) {{ try {{ hljs.highlightElement(el); }} catch(e) {{}} }});
 
-  // Active TOC on scroll
-  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
-  var docSections = tocLinks.map(function(l) {{ return document.querySelector(l.getAttribute('href')); }});
+  // ── Explorer scroll spy ──
+  var expLinks = Array.prototype.slice.call(document.querySelectorAll('.exp-file[data-anchor]'));
+  var expSections = expLinks.map(function(l) {{ return document.getElementById(l.getAttribute('data-anchor')); }});
   function onScroll() {{
-    var y = window.scrollY + 120, idx = 0;
-    docSections.forEach(function(s, i) {{ if (s && s.offsetTop <= y) idx = i; }});
-    tocLinks.forEach(function(l, i) {{ l.classList.toggle('active', i === idx); }});
+    var y = window.scrollY + 130, idx = 0;
+    expSections.forEach(function(s, i) {{ if (s && s.offsetTop <= y) idx = i; }});
+    expLinks.forEach(function(l, i) {{ l.classList.toggle('active', i === idx); }});
+    // Auto-expand folder of active file
+    var active = expLinks[idx];
+    if (active && active.closest('.exp-folder-files')) {{
+      var fc = active.closest('.exp-folder-files');
+      if (fc && fc.classList.contains('collapsed')) {{
+        var folderId = fc.id.replace('xfc-', 'xf-');
+        toggleExpFolder(folderId, true);
+      }}
+    }}
   }}
   window.addEventListener('scroll', onScroll, {{ passive: true }});
   onScroll();
+
+  // ── Explorer folder toggle ──
+  function toggleExpFolder(folderId, forceOpen) {{
+    var btn = document.getElementById(folderId);
+    var content = document.getElementById(folderId.replace('xf-', 'xfc-'));
+    if (!btn || !content) return;
+    var isOpen = btn.getAttribute('aria-expanded') === 'true';
+    if (forceOpen && isOpen) return;
+    var open = forceOpen !== undefined ? forceOpen : !isOpen;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {{
+      content.classList.remove('collapsed');
+      content.style.maxHeight = content.scrollHeight + 'px';
+    }} else {{
+      content.style.maxHeight = content.scrollHeight + 'px';
+      requestAnimationFrame(function() {{ content.classList.add('collapsed'); content.style.maxHeight = ''; }});
+    }}
+  }}
+
+  // Set initial max-heights for open folders
+  document.querySelectorAll('.exp-folder-files:not(.collapsed)').forEach(function(fc) {{
+    fc.style.maxHeight = fc.scrollHeight + 'px';
+  }});
 
   // ── Admin ──
   var dirHandle = null;
@@ -950,8 +1163,9 @@ body.admin-mode .doc-meta {{
   function ghToken() {{ return sessionStorage.getItem('gh-token'); }}
 
   async function ghGetFileSha(filename) {{
+    var apiPath = filename.split('/').map(encodeURIComponent).join('/');
     var res = await fetch(
-      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + apiPath,
       {{ headers: {{ 'Authorization': 'Bearer ' + ghToken(), 'Accept': 'application/vnd.github+json' }} }}
     );
     if (res.status === 404) return null;
@@ -961,6 +1175,7 @@ body.admin-mode .doc-meta {{
 
   async function saveToGitHub(filename, content) {{
     var sha = await ghGetFileSha(filename);
+    var apiPath = filename.split('/').map(encodeURIComponent).join('/');
     var body = {{
       message: (sha ? 'Update' : 'Add') + ' ' + filename + ' via admin panel',
       content: btoa(unescape(encodeURIComponent(content))),
@@ -968,7 +1183,7 @@ body.admin-mode .doc-meta {{
     }};
     if (sha) body.sha = sha;
     var res = await fetch(
-      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + apiPath,
       {{ method: 'PUT', headers: {{ 'Authorization': 'Bearer ' + ghToken(), 'Content-Type': 'application/json', 'Accept': 'application/vnd.github+json' }}, body: JSON.stringify(body) }}
     );
     if (!res.ok) {{ var e = await res.json(); throw new Error(e.message || 'GitHub save failed'); }}
@@ -977,8 +1192,9 @@ body.admin-mode .doc-meta {{
   async function deleteFromGitHub(filename) {{
     var sha = await ghGetFileSha(filename);
     if (!sha) throw new Error('File not found in repo');
+    var apiPath = filename.split('/').map(encodeURIComponent).join('/');
     var res = await fetch(
-      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + encodeURIComponent(filename),
+      'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/document_md/' + apiPath,
       {{ method: 'DELETE', headers: {{ 'Authorization': 'Bearer ' + ghToken(), 'Content-Type': 'application/json', 'Accept': 'application/vnd.github+json' }}, body: JSON.stringify({{ message: 'Delete ' + filename + ' via admin panel', sha: sha, branch: GH_BRANCH }}) }}
     );
     if (!res.ok) {{ var e = await res.json(); throw new Error(e.message || 'GitHub delete failed'); }}
@@ -1387,9 +1603,10 @@ body.admin-mode .doc-meta {{
 </html>
 """
     OUTPUT.write_text(page, encoding="utf-8")
-    print(f"Built {OUTPUT.name} with {len(md_files)} documents:")
-    for f in md_files:
-        print(f"  - {f.name}")
+    print(f"Built {OUTPUT.name} with {total} documents:")
+    for _, files in [(None, root_files)] + [(d, fs) for d, fs in dir_data]:
+        for f in files:
+            print(f"  - {f.name}")
 
 
 if __name__ == "__main__":
