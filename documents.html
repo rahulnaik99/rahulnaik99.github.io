@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-  <script>(function(){var K="rn-theme-manual",D=K+"-date";function h(){var n=new Date(),u=n.getTime()+n.getTimezoneOffset()*60000,i=new Date(u+19800000);return i.getHours();}function d(){var n=new Date(),u=n.getTime()+n.getTimezoneOffset()*60000,i=new Date(u+19800000);return i.getFullYear()+"-"+i.getMonth()+"-"+i.getDate();}var m=localStorage.getItem(K),day=localStorage.getItem(D),today=d();document.documentElement.setAttribute("data-theme",(m&&day===today)?m:((h()>=6&&h()<19)?"light":"dark"));})();</script>
+  <script>(function(){var K="rn-theme-manual",D=K+"-date";function h(){var n=new Date(),u=n.getTime()+n.getTimezoneOffset()*60000,i=new Date(u+19800000);return i.getHours();}function d(){var n=new Date(),u=n.getTime()+n.getTimezoneOffset()*60000,i=new Date(u+19800000);return i.getFullYear()+"-"+i.getMonth()+"-"+i.getDate();}var m=localStorage.getItem(K),day=localStorage.getItem(D),today=d();document.documentElement.setAttribute("data-theme",(m&&day===today)?m:((h()>=6&&h()<19)?"light":"dark"));})()</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Documents · Rahul Naik</title>
@@ -284,17 +284,46 @@ body {
   <div class="page-head">
     <div class="page-eyebrow">// documentation</div>
     <h1 class="page-title">Documents</h1>
-    <p class="page-sub">1 markdown documents, rendered for easy reading — newest stacked below with their file names.</p>
+    <p class="page-sub">3 markdown documents, rendered for easy reading — newest stacked below with their file names.</p>
   </div>
 
   <div class="layout">
     <nav class="toc" aria-label="Document list">
-      <div class="toc-label">Files (1)</div>
-      <a class="toc-link" href="#doc-open-model-learning-plan"><span class="toc-name">open-model-learning-plan.md</span></a>
+      <div class="toc-label">Files (3)</div>
+      <a class="toc-link" href="#doc-notebooks"><span class="toc-name">notebooks.md</span></a>
+<a class="toc-link" href="#doc-open-model-learning-plan"><span class="toc-name">open-model-learning-plan.md</span></a>
+<a class="toc-link" href="#doc-repos"><span class="toc-name">repos.md</span></a>
     </nav>
 
     <main class="docs">
-      <section class="doc-section" id="doc-open-model-learning-plan"><header class="doc-header"><span class="doc-file">open-model-learning-plan.md</span><span class="doc-title">Open-Model Inference, Evaluation &amp; Deployment: Learning Steps</span><span class="doc-meta">updated 23 Nov 2026</span></header><div class="doc-body"><h1 id="open-model-inference-evaluation-deployment-learning-steps">Open-Model Inference, Evaluation &amp; Deployment: Learning Steps</h1>
+      <section class="doc-section" id="doc-notebooks"><header class="doc-header"><span class="doc-file">notebooks.md</span><span class="doc-title">Notebooks</span><span class="doc-meta">updated 01 Dec 2026</span></header><div class="doc-body"><h1 id="notebooks">Notebooks</h1>
+<table>
+<thead>
+<tr>
+<th>SL</th>
+<th>Notebook</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><a href="https://s172-29-4-174p8888.lab-aws-production.deeplearning.ai/doc/tree/L4/L4.ipynb">L4 — Optimize LLM</a></td>
+<td>LLM compression techniques — quantization (FP16, FP8, AWQ 4-bit), memory footprint reduction, and accuracy vs speed trade-offs using LLM Compressor.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><a href="https://s172-29-4-174p8888.lab-aws-production.deeplearning.ai/doc/workspaces/auto-t/tree/L6">L6 — Serving LLMs Efficiently with vLLM</a></td>
+<td>End-to-end vLLM serving setup — model loading, OpenAI-compatible API, concurrent request handling, and GPU utilisation optimisation.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><a href="https://s172-29-4-174p8888.lab-aws-production.deeplearning.ai/doc/tree/L7/L7.ipynb">L7 — Benchmarking and Evaluation</a></td>
+<td>Measuring what matters — TTFT, p95 latency, throughput under load using GuideLLM. Methodology for building a repeatable LLM benchmark suite.</td>
+</tr>
+</tbody>
+</table></div></section>
+<section class="doc-section" id="doc-open-model-learning-plan"><header class="doc-header"><span class="doc-file">open-model-learning-plan.md</span><span class="doc-title">Open-Model Inference, Evaluation &amp; Deployment: Learning Steps</span><span class="doc-meta">updated 23 Nov 2026</span></header><div class="doc-body"><h1 id="open-model-inference-evaluation-deployment-learning-steps">Open-Model Inference, Evaluation &amp; Deployment: Learning Steps</h1>
 <table>
 <thead>
 <tr>
@@ -463,10 +492,32 @@ body {
 </tr>
 </tbody>
 </table></div></section>
+<section class="doc-section" id="doc-repos"><header class="doc-header"><span class="doc-file">repos.md</span><span class="doc-title">Repositories</span><span class="doc-meta">updated 01 Dec 2026</span></header><div class="doc-body"><h1 id="repositories">Repositories</h1>
+<table>
+<thead>
+<tr>
+<th>SL</th>
+<th>Repository</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><a href="https://github.com/vllm-project/vllm">vllm-project/vllm</a></td>
+<td>High-throughput and memory-efficient inference engine for LLMs. Supports continuous batching, PagedAttention, and OpenAI-compatible API serving.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><a href="https://vllm-project.github.io/guidellm/main/">vllm-project/guidellm</a></td>
+<td>Load testing and benchmarking tool for LLM inference servers. Measures TTFT, throughput, and p95 latency across concurrent user loads.</td>
+</tr>
+</tbody>
+</table></div></section>
     </main>
   </div>
 
-  <div class="footer-note">generated 23 Nov 2026, 08:51 UTC · rahulnaik99.github.io/documents.html</div>
+  <div class="footer-note">generated 01 Dec 2026, 05:07 UTC · rahulnaik99.github.io/documents.html</div>
 </div>
 
 <a href="https://api.whatsapp.com/send/?phone=919591522079" target="_blank" rel="noopener" class="wa-float" aria-label="Chat on WhatsApp">
